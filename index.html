@@ -939,6 +939,217 @@
         <div id="admin-modal-root" class="w-full max-w-3xl rounded-3xl obsidian-royal-card border border-purple-400/45 p-6 sm:p-8 relative max-h-[92vh] overflow-y-auto"></div>
     </div>
 
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'pokoj-matolow-royal';
+        let cloudDB = null;
+        let cloudAuth = null;
+        let cloudUser = null;
+        let cloudReady = false;
+        let cloudUnsubscribeUsers = null;
+        let cloudUnsubscribeCodes = null;
+
+        function getCloudUsersCollection() {
+            if (!cloudDB) return null;
+            return collection(cloudDB, 'artifacts', appId, 'public', 'data', 'pm_cloud_users');
+        }
+
+        function getCloudUserDocRef(userKey) {
+            if (!cloudDB) return null;
+            return doc(cloudDB, 'artifacts', appId, 'public', 'data', 'pm_cloud_users', userKey);
+        }
+
+        function getCloudCodeDocRef(code) {
+            if (!cloudDB) return null;
+            return doc(cloudDB, 'artifacts', appId, 'public', 'data', 'pm_cloud_drop_codes', code);
+        }
+
+        async function syncUserToCloud(userKey, userObj) {
+            if (!cloudReady || !cloudUser || !userKey || !userObj) return;
+            try {
+                const ref = getCloudUserDocRef(userKey);
+                if (!ref) return;
+                await setDoc(ref, {
+                    username: userObj.username,
+                    password: userObj.password,
+                    ip: userObj.ip || 'cloud-sync',
+                    lastCrateTimestamp: Number(userObj.lastCrateTimestamp || 0),
+                    drops: Array.isArray(userObj.drops) ? userObj.drops : [],
+                    joinedContests: Array.isArray(userObj.joinedContests) ? userObj.joinedContests : [],
+                    updatedAt: Date.now()
+                }, { merge: true });
+            } catch (err) {
+                console.warn('Błąd zapisu konta w chmurze:', err);
+            }
+        }
+
+        async function syncDropCodeToCloud(codeRecord) {
+            if (!cloudReady || !cloudUser || !codeRecord || !codeRecord.code) return;
+            try {
+                const ref = getCloudCodeDocRef(codeRecord.code);
+                if (!ref) return;
+                await setDoc(ref, {
+                    code: codeRecord.code,
+                    username: codeRecord.username,
+                    ip: codeRecord.ip || 'cloud-sync',
+                    itemName: codeRecord.itemName,
+                    rarity: codeRecord.rarity,
+                    chance: codeRecord.chance,
+                    timestamp: codeRecord.timestamp,
+                    redeemed: Boolean(codeRecord.redeemed),
+                    redeemedAt: codeRecord.redeemedAt || null,
+                    updatedAt: Date.now()
+                }, { merge: true });
+            } catch (err) {
+                console.warn('Błąd zapisu kodu dropu w chmurze:', err);
+            }
+        }
+
+        async function fetchCloudUserByKey(userKey) {
+            if (!cloudReady || !cloudUser || !userKey) return null;
+            try {
+                const ref = getCloudUserDocRef(userKey);
+                if (!ref) return null;
+                const snap = await getDoc(ref);
+                if (snap.exists()) {
+                    const data = snap.data();
+                    const normalized = {
+                        username: data.username,
+                        password: data.password,
+                        ip: data.ip || detectedIP,
+                        lastCrateTimestamp: Number(data.lastCrateTimestamp || 0),
+                        drops: Array.isArray(data.drops) ? data.drops : [],
+                        joinedContests: Array.isArray(data.joinedContests) ? data.joinedContests : []
+                    };
+                    usersDB[userKey] = normalized;
+                    localStorage.setItem('pm_users_v2', JSON.stringify(usersDB));
+                    return normalized;
+                }
+            } catch (err) {
+                console.warn('Błąd pobierania konta z chmury:', err);
+            }
+            return null;
+        }
+
+        function startCloudRealtimeListeners() {
+            if (!cloudReady || !cloudUser) return;
+
+            const usersCol = getCloudUsersCollection();
+            if (usersCol && !cloudUnsubscribeUsers) {
+                cloudUnsubscribeUsers = onSnapshot(usersCol, (snapshot) => {
+                    let changed = false;
+                    snapshot.docChanges().forEach((change) => {
+                        const key = change.doc.id.toLowerCase();
+                        const data = change.doc.data();
+                        if (change.type === 'added' || change.type === 'modified') {
+                            const existing = usersDB[key];
+                            const incoming = {
+                                username: data.username,
+                                password: data.password,
+                                ip: data.ip || (existing && existing.ip) || detectedIP,
+                                lastCrateTimestamp: Math.max(Number(existing && existing.lastCrateTimestamp || 0), Number(data.lastCrateTimestamp || 0)),
+                                drops: Array.isArray(data.drops) && data.drops.length >= ((existing && existing.drops && existing.drops.length) || 0)
+                                    ? data.drops
+                                    : ((existing && existing.drops) || []),
+                                joinedContests: Array.isArray(data.joinedContests)
+                                    ? data.joinedContests
+                                    : ((existing && existing.joinedContests) || [])
+                            };
+                            usersDB[key] = incoming;
+                            changed = true;
+                        }
+                    });
+                    if (changed) {
+                        localStorage.setItem('pm_users_v2', JSON.stringify(usersDB));
+                        if (typeof refreshAllUserDependentViews === 'function') {
+                            refreshAllUserDependentViews();
+                        }
+                    }
+                }, (err) => {
+                    console.warn('Błąd nasłuchu kont w chmurze:', err);
+                });
+            }
+
+            const codesCol = cloudDB ? collection(cloudDB, 'artifacts', appId, 'public', 'data', 'pm_cloud_drop_codes') : null;
+            if (codesCol && !cloudUnsubscribeCodes) {
+                cloudUnsubscribeCodes = onSnapshot(codesCol, (snapshot) => {
+                    let changed = false;
+                    snapshot.docChanges().forEach((change) => {
+                        const code = change.doc.id.toUpperCase();
+                        const data = change.doc.data();
+                        if (change.type === 'added' || change.type === 'modified') {
+                            globalDropCodesDB[code] = {
+                                code: data.code || code,
+                                username: data.username,
+                                ip: data.ip || 'cloud-sync',
+                                itemName: data.itemName,
+                                rarity: data.rarity,
+                                chance: data.chance,
+                                timestamp: data.timestamp,
+                                redeemed: Boolean(data.redeemed),
+                                redeemedAt: data.redeemedAt || null
+                            };
+                            changed = true;
+                        }
+                    });
+                    if (changed) {
+                        localStorage.setItem('pm_drop_codes_db', JSON.stringify(globalDropCodesDB));
+                        if (typeof renderUserDropsHistory === 'function') renderUserDropsHistory();
+                        if (typeof isAdminAuthenticated !== 'undefined' && isAdminAuthenticated && typeof renderAllDropCodesInAdmin === 'function') {
+                            renderAllDropCodesInAdmin();
+                        }
+                    }
+                }, (err) => {
+                    console.warn('Błąd nasłuchu kodów dropów w chmurze:', err);
+                });
+            }
+        }
+
+        async function initCloudAccountsSync() {
+            try {
+                if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                cloudAuth = getAuth(app);
+                cloudDB = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(cloudAuth, __initial_auth_token);
+                    cloudUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(cloudAuth);
+                    cloudUser = cred.user;
+                }
+
+                cloudReady = Boolean(cloudUser);
+                if (cloudReady) {
+                    // Wyślij lokalne konta i kody do chmury, jeśli istnieją
+                    for (const [k, u] of Object.entries(usersDB)) {
+                        await syncUserToCloud(k, u);
+                    }
+                    for (const c of Object.values(globalDropCodesDB)) {
+                        await syncDropCodeToCloud(c);
+                    }
+                    startCloudRealtimeListeners();
+                }
+            } catch (err) {
+                console.warn('Synchronizacja chmurowa niedostępna, działa tryb lokalny:', err);
+            }
+        }
+
+        window.pmCloudBridge = {
+            syncUser: syncUserToCloud,
+            syncDropCode: syncDropCodeToCloud,
+            fetchUserByKey: fetchCloudUserByKey,
+            init: initCloudAccountsSync
+        };
+
+        initCloudAccountsSync();
+    </script>
+
     <script>
         /* ===========================================================
            1. KONFIGURACJA I STAN APLIKACJI
@@ -1072,7 +1283,7 @@
             }
         }
 
-        function submitAuthForm(e) {
+        async function submitAuthForm(e) {
             e.preventDefault();
             const nickInput = document.getElementById('auth-nick-input');
             const passInput = document.getElementById('auth-pass-input');
@@ -1081,14 +1292,14 @@
             const key = nick.toLowerCase();
 
             if (authMode === 'register') {
-                if (ipToUserMap[detectedIP] && usersDB[ipToUserMap[detectedIP]]) {
-                    const existingNick = usersDB[ipToUserMap[detectedIP]].username;
-                    showToast(`To urządzenie ma już przypisane konto: ${existingNick}. Zaloguj się na nie!`, 'error');
-                    switchAuthTab('login');
-                    return;
+                let existingCloudUser = null;
+                if (!usersDB[key] && window.pmCloudBridge && typeof window.pmCloudBridge.fetchUserByKey === 'function') {
+                    existingCloudUser = await window.pmCloudBridge.fetchUserByKey(key);
                 }
-                if (usersDB[key]) {
-                    showToast('Ten nick jest już zajęty!', 'error');
+
+                if (usersDB[key] || existingCloudUser) {
+                    showToast('Ten nick jest już zajęty! Przełączam na logowanie.', 'error');
+                    switchAuthTab('login');
                     return;
                 }
 
@@ -1105,14 +1316,22 @@
                 localStorage.setItem('pm_users_v2', JSON.stringify(usersDB));
                 localStorage.setItem('pm_ip_map_v2', JSON.stringify(ipToUserMap));
 
+                if (window.pmCloudBridge && typeof window.pmCloudBridge.syncUser === 'function') {
+                    await window.pmCloudBridge.syncUser(key, usersDB[key]);
+                }
+
                 currentUser = nick;
                 sessionStorage.removeItem('pm_manual_logout');
                 localStorage.setItem('pm_active_session_v2', JSON.stringify(currentUser));
 
                 closeModal('auth-modal');
-                showToast(`Konto ${nick} utworzone!`);
+                showToast(`Konto ${nick} utworzone i zsynchronizowane!`);
             } else {
-                const userObj = usersDB[key];
+                let userObj = usersDB[key];
+                if (!userObj && window.pmCloudBridge && typeof window.pmCloudBridge.fetchUserByKey === 'function') {
+                    userObj = await window.pmCloudBridge.fetchUserByKey(key);
+                }
+
                 if (!userObj || userObj.password !== pass) {
                     showToast('Nieprawidłowy nick lub hasło!', 'error');
                     return;
@@ -1121,6 +1340,10 @@
                 ipToUserMap[detectedIP] = key;
                 localStorage.setItem('pm_users_v2', JSON.stringify(usersDB));
                 localStorage.setItem('pm_ip_map_v2', JSON.stringify(ipToUserMap));
+
+                if (window.pmCloudBridge && typeof window.pmCloudBridge.syncUser === 'function') {
+                    await window.pmCloudBridge.syncUser(key, userObj);
+                }
 
                 currentUser = userObj.username;
                 sessionStorage.removeItem('pm_manual_logout');
@@ -1413,6 +1636,15 @@
                 });
                 usersDB[userKey] = userObj;
                 localStorage.setItem('pm_users_v2', JSON.stringify(usersDB));
+
+                if (window.pmCloudBridge) {
+                    if (typeof window.pmCloudBridge.syncDropCode === 'function') {
+                        await window.pmCloudBridge.syncDropCode(globalDropCodesDB[cryptoCode]);
+                    }
+                    if (typeof window.pmCloudBridge.syncUser === 'function') {
+                        await window.pmCloudBridge.syncUser(userKey, userObj);
+                    }
+                }
 
                 if (wonItem.chance <= 3.0) {
                     playTone(523.25, 'sine', 0.2, 0.14);
@@ -1805,6 +2037,9 @@
             }
             userObj.joinedContests.push(contestId);
             localStorage.setItem('pm_users_v2', JSON.stringify(usersDB));
+            if (window.pmCloudBridge && typeof window.pmCloudBridge.syncUser === 'function') {
+                window.pmCloudBridge.syncUser(key, userObj);
+            }
             playTone(620, 'sine', 0.18, 0.12);
             showToast(`Zapisano konto ${userObj.username} do konkursu!`);
             renderContests();
@@ -2259,6 +2494,9 @@
             globalDropCodesDB[code].redeemed = true;
             globalDropCodesDB[code].redeemedAt = new Date().toLocaleString('pl-PL');
             localStorage.setItem('pm_drop_codes_db', JSON.stringify(globalDropCodesDB));
+            if (window.pmCloudBridge && typeof window.pmCloudBridge.syncDropCode === 'function') {
+                window.pmCloudBridge.syncDropCode(globalDropCodesDB[code]);
+            }
             verifyDropCode();
             renderAllDropCodesInAdmin();
             renderUserDropsHistory();
@@ -2291,8 +2529,12 @@
                 showToast('Najpierw zaloguj się na swoje konto!', 'error');
                 return;
             }
-            usersDB[currentUser.toLowerCase()].lastCrateTimestamp = 0;
+            const key = currentUser.toLowerCase();
+            usersDB[key].lastCrateTimestamp = 0;
             localStorage.setItem('pm_users_v2', JSON.stringify(usersDB));
+            if (window.pmCloudBridge && typeof window.pmCloudBridge.syncUser === 'function') {
+                window.pmCloudBridge.syncUser(key, usersDB[key]);
+            }
             updateCrateUIAndTimer();
             showToast('Zresetowano limit 24h dla Twojego konta!');
         }
@@ -2499,6 +2741,9 @@
             renderPoll();
             navigateTo('socials');
             detectDeviceIP();
+            if (window.pmCloudBridge && typeof window.pmCloudBridge.init === 'function') {
+                window.pmCloudBridge.init();
+            }
         };
     </script>
 </body>
