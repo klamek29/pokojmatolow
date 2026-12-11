@@ -951,6 +951,7 @@
         let cloudReady = false;
         let cloudUnsubscribeUsers = null;
         let cloudUnsubscribeCodes = null;
+        let cloudUnsubscribeShared = null;
 
         function getCloudUsersCollection() {
             if (!cloudDB) return null;
@@ -967,15 +968,20 @@
             return doc(cloudDB, 'artifacts', appId, 'public', 'data', 'pm_cloud_drop_codes', code);
         }
 
+        function getCloudSharedDocRef(docName) {
+            if (!cloudDB) return null;
+            return doc(cloudDB, 'artifacts', appId, 'public', 'data', 'pm_shared_state', docName);
+        }
+
         async function syncUserToCloud(userKey, userObj) {
-            if (!cloudReady || !cloudUser || !userKey || !userObj) return;
+            if (!cloudReady || !cloudUser || !cloudDB || !userKey || !userObj) return;
             try {
-                const ref = getCloudUserDocRef(userKey);
+                const ref = getCloudUserDocRef(String(userKey).toLowerCase());
                 if (!ref) return;
                 await setDoc(ref, {
                     username: userObj.username,
                     password: userObj.password,
-                    ip: userObj.ip || 'cloud-sync',
+                    ip: userObj.ip || detectedIP || 'cloud-sync',
                     lastCrateTimestamp: Number(userObj.lastCrateTimestamp || 0),
                     drops: Array.isArray(userObj.drops) ? userObj.drops : [],
                     joinedContests: Array.isArray(userObj.joinedContests) ? userObj.joinedContests : [],
@@ -983,6 +989,38 @@
                 }, { merge: true });
             } catch (err) {
                 console.warn('Błąd zapisu konta w chmurze:', err);
+            }
+        }
+
+        async function syncSharedItemToCloud(collectionBucket, item) {
+            if (!cloudReady || !cloudUser || !cloudDB || !item || !item.id) return;
+            try {
+                const ref = doc(cloudDB, 'artifacts', appId, 'public', 'data', collectionBucket, String(item.id));
+                await setDoc(ref, { ...item, updatedAt: Date.now() }, { merge: true });
+            } catch (err) {
+                console.warn('Błąd zapisu wspólnego elementu w chmurze:', err);
+            }
+        }
+
+        async function syncPollToCloud(pollObj) {
+            if (!cloudReady || !cloudUser || !pollObj) return;
+            try {
+                const ref = getCloudSharedDocRef('poll');
+                if (!ref) return;
+                await setDoc(ref, { ...pollObj, updatedAt: Date.now() }, { merge: true });
+            } catch (err) {
+                console.warn('Błąd zapisu ankiety w chmurze:', err);
+            }
+        }
+
+        async function syncSquadPhotosToCloud(photosObj) {
+            if (!cloudReady || !cloudUser || !photosObj) return;
+            try {
+                const ref = getCloudSharedDocRef('squad_photos');
+                if (!ref) return;
+                await setDoc(ref, { ...photosObj, updatedAt: Date.now() }, { merge: true });
+            } catch (err) {
+                console.warn('Błąd zapisu zdjęć ekipy w chmurze:', err);
             }
         }
 
@@ -1106,6 +1144,120 @@
                     console.warn('Błąd nasłuchu kodów dropów w chmurze:', err);
                 });
             }
+
+            const galleryCol = cloudDB ? collection(cloudDB, 'artifacts', appId, 'public', 'data', 'pm_gallery_items') : null;
+            if (galleryCol) {
+                onSnapshot(galleryCol, (snapshot) => {
+                    const cloudItems = [];
+                    snapshot.forEach((docSnap) => {
+                        const d = docSnap.data();
+                        if (d && d.id) cloudItems.push(d);
+                    });
+                    if (cloudItems.length > 0) {
+                        cloudItems.sort((a, b) => Number(b.id) - Number(a.id));
+                        galleryData = cloudItems;
+                        localStorage.setItem('pm_gallery_v2', JSON.stringify(galleryData));
+                        if (typeof renderGallery === 'function') renderGallery();
+                    }
+                }, (err) => {
+                    console.warn('Błąd nasłuchu galerii w chmurze:', err);
+                });
+            }
+
+            const newsCol = cloudDB ? collection(cloudDB, 'artifacts', appId, 'public', 'data', 'pm_news_items') : null;
+            if (newsCol) {
+                onSnapshot(newsCol, (snapshot) => {
+                    const cloudItems = [];
+                    snapshot.forEach((docSnap) => {
+                        const d = docSnap.data();
+                        if (d && d.id) cloudItems.push(d);
+                    });
+                    if (cloudItems.length > 0) {
+                        cloudItems.sort((a, b) => Number(b.id) - Number(a.id));
+                        newsData = cloudItems;
+                        localStorage.setItem('pm_news_v2', JSON.stringify(newsData));
+                        if (typeof renderNewsGrid === 'function') renderNewsGrid();
+                    }
+                }, (err) => {
+                    console.warn('Błąd nasłuchu aktualności w chmurze:', err);
+                });
+            }
+
+            const contestsCol = cloudDB ? collection(cloudDB, 'artifacts', appId, 'public', 'data', 'pm_contests_items') : null;
+            if (contestsCol) {
+                onSnapshot(contestsCol, (snapshot) => {
+                    const cloudItems = [];
+                    snapshot.forEach((docSnap) => {
+                        const d = docSnap.data();
+                        if (d && d.id) cloudItems.push(d);
+                    });
+                    if (cloudItems.length > 0) {
+                        cloudItems.sort((a, b) => Number(b.id) - Number(a.id));
+                        contestsData = cloudItems;
+                        localStorage.setItem('pm_contests_v2', JSON.stringify(contestsData));
+                        if (typeof renderContests === 'function') renderContests();
+                    }
+                }, (err) => {
+                    console.warn('Błąd nasłuchu konkursów w chmurze:', err);
+                });
+            }
+
+            const commCol = cloudDB ? collection(cloudDB, 'artifacts', appId, 'public', 'data', 'pm_comm_posts') : null;
+            if (commCol) {
+                onSnapshot(commCol, (snapshot) => {
+                    const cloudItems = [];
+                    snapshot.forEach((docSnap) => {
+                        const d = docSnap.data();
+                        if (d && d.id) cloudItems.push(d);
+                    });
+                    if (cloudItems.length > 0) {
+                        cloudItems.sort((a, b) => Number(b.id) - Number(a.id));
+                        communityPosts = cloudItems;
+                        localStorage.setItem('pm_comm_v2', JSON.stringify(communityPosts));
+                        if (typeof renderCommunityBoard === 'function') renderCommunityBoard();
+                    }
+                }, (err) => {
+                    console.warn('Błąd nasłuchu społeczności w chmurze:', err);
+                });
+            }
+
+            const pollDoc = getCloudSharedDocRef('poll');
+            if (pollDoc) {
+                onSnapshot(pollDoc, (docSnap) => {
+                    if (docSnap.exists()) {
+                        const d = docSnap.data();
+                        if (d && Array.isArray(d.options)) {
+                            pollData = {
+                                votedUsers: Array.isArray(d.votedUsers) ? d.votedUsers : [],
+                                options: d.options
+                            };
+                            localStorage.setItem('pm_poll_v2', JSON.stringify(pollData));
+                            if (typeof renderPoll === 'function') renderPoll();
+                        }
+                    }
+                }, (err) => {
+                    console.warn('Błąd nasłuchu ankiety w chmurze:', err);
+                });
+            }
+
+            const squadDoc = getCloudSharedDocRef('squad_photos');
+            if (squadDoc) {
+                onSnapshot(squadDoc, (docSnap) => {
+                    if (docSnap.exists()) {
+                        const d = docSnap.data();
+                        squadPhotos = {
+                            klamek: d.klamek || '',
+                            lufix: d.lufix || '',
+                            takkamek: d.takkamek || '',
+                            garage: d.garage || ''
+                        };
+                        localStorage.setItem('pm_squad_photos_v1', JSON.stringify(squadPhotos));
+                        if (typeof applySquadPhotosToDOM === 'function') applySquadPhotosToDOM();
+                    }
+                }, (err) => {
+                    console.warn('Błąd nasłuchu zdjęć ekipy w chmurze:', err);
+                });
+            }
         }
 
         async function initCloudAccountsSync() {
@@ -1126,6 +1278,9 @@
 
                 cloudReady = Boolean(cloudUser);
                 if (cloudReady) {
+                    // Najpierw uruchom nasłuch wspólnych kolekcji, aby pobrać stan z innych urządzeń
+                    startCloudRealtimeListeners();
+
                     // Wyślij lokalne konta i kody do chmury, jeśli istnieją
                     for (const [k, u] of Object.entries(usersDB)) {
                         await syncUserToCloud(k, u);
@@ -1133,7 +1288,26 @@
                     for (const c of Object.values(globalDropCodesDB)) {
                         await syncDropCodeToCloud(c);
                     }
-                    startCloudRealtimeListeners();
+
+                    // Jeśli lokalnie dodano np. galerię / aktualności / konkursy / wpisy — wyślij do chmury
+                    for (const g of galleryData) {
+                        await syncSharedItemToCloud('pm_gallery_items', g);
+                    }
+                    for (const n of newsData) {
+                        await syncSharedItemToCloud('pm_news_items', n);
+                    }
+                    for (const c of contestsData) {
+                        await syncSharedItemToCloud('pm_contests_items', c);
+                    }
+                    for (const p of communityPosts) {
+                        await syncSharedItemToCloud('pm_comm_posts', p);
+                    }
+                    if (pollData && pollData.options && pollData.options.some(o => o.votes > 0)) {
+                        await syncPollToCloud(pollData);
+                    }
+                    if (squadPhotos && Object.values(squadPhotos).some(Boolean)) {
+                        await syncSquadPhotosToCloud(squadPhotos);
+                    }
                 }
             } catch (err) {
                 console.warn('Synchronizacja chmurowa niedostępna, działa tryb lokalny:', err);
@@ -1144,6 +1318,9 @@
             syncUser: syncUserToCloud,
             syncDropCode: syncDropCodeToCloud,
             fetchUserByKey: fetchCloudUserByKey,
+            syncSharedItem: syncSharedItemToCloud,
+            syncPoll: syncPollToCloud,
+            syncSquadPhotos: syncSquadPhotosToCloud,
             init: initCloudAccountsSync
         };
 
@@ -1858,7 +2035,7 @@
                             <span class="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-velvet-950/90 border border-purple-400/40 font-mono text-[10px] font-bold text-fuchsia-300">${escapeHTML(item.tag)}</span>
                             <span class="text-5xl group-hover:scale-110 transition-transform duration-300">${item.emoji}</span>
                             <span class="mt-3 px-4 py-1.5 rounded-full btn-royal-vip font-bold text-xs shadow-lg">
-                                ${item.ytId ? '▶ Oglądaj na stronie' : '🔍 Powiększ zdjęcie'}
+                                ${(item.ytId || item.videoData) ? '▶ Oglądaj na stronie' : '🔍 Powiększ zdjęcie'}
                             </span>
                         </div>
                         <div class="p-5 space-y-2">
@@ -1879,7 +2056,9 @@
             if (!item) return;
             document.getElementById('media-modal-title').textContent = item.title;
             const body = document.getElementById('media-modal-body');
-            if (item.ytId) {
+            if (item.videoData) {
+                body.innerHTML = `<video class="w-full h-full object-contain bg-black" src="${item.videoData}" controls autoplay playsinline></video>`;
+            } else if (item.ytId) {
                 body.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube.com/embed/${escapeHTML(item.ytId)}?autoplay=1" title="${escapeHTML(item.title)}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
             } else {
                 body.innerHTML = `
@@ -2115,6 +2294,9 @@
                 date: 'Przed chwilą'
             });
             localStorage.setItem('pm_comm_v2', JSON.stringify(communityPosts));
+            if (window.pmCloudBridge && typeof window.pmCloudBridge.syncSharedItem === 'function') {
+                window.pmCloudBridge.syncSharedItem('pm_comm_posts', communityPosts[0]);
+            }
             document.getElementById('comm-msg-input').value = '';
             renderCommunityBoard();
             showToast('Dodano wpis na tablicę społeczności!');
@@ -2183,6 +2365,9 @@
             pollData.votedUsers.push(key);
             pollData.options[idx].votes += 1;
             localStorage.setItem('pm_poll_v2', JSON.stringify(pollData));
+            if (window.pmCloudBridge && typeof window.pmCloudBridge.syncPoll === 'function') {
+                window.pmCloudBridge.syncPoll(pollData);
+            }
             renderPoll();
             showToast('Głos zapisany!');
         }
@@ -2342,11 +2527,26 @@
                             <option value="Zdjęcia">Zdjęcia</option>
                             <option value="Materiały zza kulis">Materiały zza kulis</option>
                         </select>
-                        <input type="text" id="adm-g-yt" placeholder="ID wideo YouTube (np. dQw4w9WgXcQ) lub puste dla zdjęcia" class="w-full px-4 py-2.5 rounded-xl bg-velvet-950 border border-purple-300/20 text-white text-sm">
+                        <div class="p-3.5 rounded-2xl bg-velvet-950/90 border border-purple-300/15 space-y-3">
+                            <label class="block text-xs font-semibold text-fuchsia-300">Źródło klipu / wideo (wybierz jedno lub zostaw puste dla zdjęcia):</label>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button type="button" id="adm-g-mode-yt" onclick="setGalleryVideoSourceMode('yt')" class="py-2 px-3 rounded-xl text-xs font-bold btn-royal-vip">🔗 Link YouTube</button>
+                                <button type="button" id="adm-g-mode-file" onclick="setGalleryVideoSourceMode('file')" class="py-2 px-3 rounded-xl text-xs font-bold bg-velvet-850 text-purple-200 hover:text-white border border-purple-300/20">📁 Własny plik wideo</button>
+                            </div>
+                            <div id="adm-g-yt-box">
+                                <input type="text" id="adm-g-yt" placeholder="Link lub ID wideo YouTube (np. https://youtu.be/... lub dQw4w9WgXcQ)" class="w-full px-4 py-2.5 rounded-xl bg-velvet-900 border border-purple-300/20 text-white text-sm focus:outline-none focus:border-fuchsia-400">
+                            </div>
+                            <div id="adm-g-file-box" class="hidden space-y-2">
+                                <input type="file" id="adm-g-file" accept="video/mp4,video/webm,video/ogg,video/*" onchange="handleGalleryVideoFileUpload(event)" class="w-full text-xs text-purple-200 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-purple-600 file:text-white hover:file:bg-purple-500">
+                                <p id="adm-g-file-status" class="text-[11px] font-mono text-purple-300/75">Wybierz plik wideo (MP4 / WEBM) z urządzenia.</p>
+                            </div>
+                        </div>
                         <input type="text" id="adm-g-views" required placeholder="Opis / wyświetlenia (np. 74 tys. wyświetleń)" class="w-full px-4 py-2.5 rounded-xl bg-velvet-950 border border-purple-300/20 text-white text-sm">
                         <button type="submit" class="btn-royal-vip w-full py-3 rounded-xl font-bold text-sm">Dodaj do Galerii</button>
                     </form>
                 `;
+                window._admGalleryVideoMode = 'yt';
+                window._admGalleryUploadedVideoData = '';
                 return;
             }
 
@@ -2415,6 +2615,9 @@
             if (!input) return;
             squadPhotos[memberKey] = input.value.trim();
             localStorage.setItem('pm_squad_photos_v1', JSON.stringify(squadPhotos));
+            if (window.pmCloudBridge && typeof window.pmCloudBridge.syncSquadPhotos === 'function') {
+                window.pmCloudBridge.syncSquadPhotos(squadPhotos);
+            }
             applySquadPhotosToDOM();
             renderSquadPhotosEditor();
             showToast(`Zapisano zdjęcie dla ${memberKey.toUpperCase()}!`);
@@ -2427,6 +2630,9 @@
             reader.onload = function(e) {
                 squadPhotos[memberKey] = e.target.result;
                 localStorage.setItem('pm_squad_photos_v1', JSON.stringify(squadPhotos));
+                if (window.pmCloudBridge && typeof window.pmCloudBridge.syncSquadPhotos === 'function') {
+                    window.pmCloudBridge.syncSquadPhotos(squadPhotos);
+                }
                 applySquadPhotosToDOM();
                 renderSquadPhotosEditor();
                 showToast(`Wgrano zdjęcie dla ${memberKey.toUpperCase()}!`);
@@ -2437,6 +2643,9 @@
         function clearSquadPhoto(memberKey) {
             squadPhotos[memberKey] = '';
             localStorage.setItem('pm_squad_photos_v1', JSON.stringify(squadPhotos));
+            if (window.pmCloudBridge && typeof window.pmCloudBridge.syncSquadPhotos === 'function') {
+                window.pmCloudBridge.syncSquadPhotos(squadPhotos);
+            }
             applySquadPhotosToDOM();
             renderSquadPhotosEditor();
             showToast(`Usunięto zdjęcie dla ${memberKey.toUpperCase()}.`);
@@ -2551,6 +2760,9 @@
                 content: document.getElementById('adm-n-body').value.trim()
             });
             localStorage.setItem('pm_news_v2', JSON.stringify(newsData));
+            if (window.pmCloudBridge && typeof window.pmCloudBridge.syncSharedItem === 'function') {
+                window.pmCloudBridge.syncSharedItem('pm_news_items', newsData[0]);
+            }
             renderNewsGrid();
             e.target.reset();
             closeModal('admin-modal');
@@ -2558,24 +2770,101 @@
             showToast('Dodano aktualność!');
         }
 
+        function setGalleryVideoSourceMode(mode) {
+            window._admGalleryVideoMode = mode;
+            const ytBtn = document.getElementById('adm-g-mode-yt');
+            const fileBtn = document.getElementById('adm-g-mode-file');
+            const ytBox = document.getElementById('adm-g-yt-box');
+            const fileBox = document.getElementById('adm-g-file-box');
+            if (!ytBtn || !fileBtn || !ytBox || !fileBox) return;
+
+            if (mode === 'file') {
+                fileBtn.className = 'py-2 px-3 rounded-xl text-xs font-bold btn-royal-vip';
+                ytBtn.className = 'py-2 px-3 rounded-xl text-xs font-bold bg-velvet-850 text-purple-200 hover:text-white border border-purple-300/20';
+                ytBox.classList.add('hidden');
+                fileBox.classList.remove('hidden');
+            } else {
+                ytBtn.className = 'py-2 px-3 rounded-xl text-xs font-bold btn-royal-vip';
+                fileBtn.className = 'py-2 px-3 rounded-xl text-xs font-bold bg-velvet-850 text-purple-200 hover:text-white border border-purple-300/20';
+                fileBox.classList.add('hidden');
+                ytBox.classList.remove('hidden');
+            }
+        }
+
+        function extractYouTubeVideoId(rawValue) {
+            const val = String(rawValue || '').trim();
+            if (!val) return '';
+            const shortMatch = val.match(/youtu\.be\/([A-Za-z0-9_-]{6,})/);
+            if (shortMatch && shortMatch[1]) return shortMatch[1];
+            const watchMatch = val.match(/[?&]v=([A-Za-z0-9_-]{6,})/);
+            if (watchMatch && watchMatch[1]) return watchMatch[1];
+            const shortsMatch = val.match(/\/shorts\/([A-Za-z0-9_-]{6,})/);
+            if (shortsMatch && shortsMatch[1]) return shortsMatch[1];
+            return val;
+        }
+
+        function handleGalleryVideoFileUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            const statusEl = document.getElementById('adm-g-file-status');
+            if (!file) return;
+
+            // Dokument w bazie ma limit ~1 MB, więc dla większych plików używamy lokalnego URL blob/data z ostrzeżeniem
+            if (file.size > 900 * 1024) {
+                window._admGalleryUploadedVideoData = URL.createObjectURL(file);
+                if (statusEl) {
+                    statusEl.textContent = `Załadowano: ${file.name} (plik powyżej 900 KB — odtwarzany na tym urządzeniu).`;
+                }
+                showToast('Załadowano duży plik wideo do podglądu na tym urządzeniu.');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                window._admGalleryUploadedVideoData = e.target.result;
+                if (statusEl) {
+                    statusEl.textContent = `Gotowy do synchronizacji: ${file.name} (${Math.round(file.size / 1024)} KB).`;
+                }
+            };
+            reader.readAsDataURL(file);
+        }
+
         function adminCreateGallery(e) {
             e.preventDefault();
-            const yt = document.getElementById('adm-g-yt').value.trim();
-            galleryData.unshift({
+            const mode = window._admGalleryVideoMode || 'yt';
+            const ytInput = document.getElementById('adm-g-yt');
+            const ytId = mode === 'yt' && ytInput ? extractYouTubeVideoId(ytInput.value) : '';
+            const videoData = mode === 'file' ? (window._admGalleryUploadedVideoData || '') : '';
+            const hasVideo = Boolean(ytId || videoData);
+
+            const newItem = {
                 id: Date.now(),
                 title: document.getElementById('adm-g-title').value.trim(),
                 category: document.getElementById('adm-g-cat').value,
                 views: document.getElementById('adm-g-views').value.trim(),
-                ytId: yt,
-                emoji: yt ? '🎥' : '📸',
-                tag: yt ? 'NOWE WIDEO' : 'NOWE FOTO'
-            });
+                ytId: ytId,
+                videoData: videoData,
+                emoji: hasVideo ? '🎥' : '📸',
+                tag: videoData ? 'PLIK KLIP' : (ytId ? 'NOWE WIDEO' : 'NOWE FOTO')
+            };
+
+            galleryData.unshift(newItem);
             localStorage.setItem('pm_gallery_v2', JSON.stringify(galleryData));
+
+            // W chmurze nie zapisujemy dużych blobów, tylko metadane i mniejsze pliki < 900 KB
+            const cloudSafeItem = { ...newItem };
+            if (cloudSafeItem.videoData && (cloudSafeItem.videoData.startsWith('blob:') || cloudSafeItem.videoData.length > 900000)) {
+                cloudSafeItem.videoData = '';
+            }
+            if (window.pmCloudBridge && typeof window.pmCloudBridge.syncSharedItem === 'function') {
+                window.pmCloudBridge.syncSharedItem('pm_gallery_items', cloudSafeItem);
+            }
+
+            window._admGalleryUploadedVideoData = '';
             renderGallery();
             e.target.reset();
             closeModal('admin-modal');
             navigateTo('galeria');
-            showToast('Dodano materiał do galerii!');
+            showToast('Dodano materiał do galerii i zsynchronizowano!');
         }
 
         function adminCreateContest(e) {
@@ -2590,6 +2879,9 @@
                 winner: null
             });
             localStorage.setItem('pm_contests_v2', JSON.stringify(contestsData));
+            if (window.pmCloudBridge && typeof window.pmCloudBridge.syncSharedItem === 'function') {
+                window.pmCloudBridge.syncSharedItem('pm_contests_items', contestsData[0]);
+            }
             renderContests();
             e.target.reset();
             closeModal('admin-modal');
