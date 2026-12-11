@@ -1,0 +1,1359 @@
+<!DOCTYPE html>
+<html lang="pl" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>POKÓJ MATOŁÓW — Minecraft Hub</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        /* Bazowe style ciemnego motywu leśnego */
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            background-color: #070c09;
+            color: #eef5f0;
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+            overflow-x: hidden;
+        }
+
+        .font-mono-code {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Canvas 3D w tle */
+        #bg-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            display: block;
+            background-color: #070c09;
+        }
+
+        /* Delikatna winieta podkreślająca czytelność */
+        .scene-vignette {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            pointer-events: none;
+            background: radial-gradient(circle at 50% 28%, rgba(7, 12, 9, 0.12) 0%, rgba(7, 12, 9, 0.62) 100%);
+        }
+
+        /* Karty główne w stylu dark forest */
+        .hub-card {
+            background: rgba(11, 19, 14, 0.88);
+            border: 1px solid rgba(134, 239, 172, 0.14);
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.62);
+            backdrop-filter: blur(10px);
+            transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+        }
+
+        .hub-card:hover {
+            transform: translateY(-3px);
+            border-color: rgba(74, 222, 128, 0.36);
+            box-shadow: 0 22px 46px rgba(0, 0, 0, 0.72), 0 0 24px rgba(34, 197, 94, 0.12);
+        }
+
+        /* Przyciski portali społecznościowych */
+        .portal-btn {
+            background: rgba(13, 22, 16, 0.86);
+            border: 1px solid rgba(255, 255, 255, 0.11);
+            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+            backdrop-filter: blur(8px);
+            transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+        }
+
+        .portal-btn:hover {
+            transform: translateY(-2px);
+        }
+
+        .portal-btn:active {
+            transform: translateY(0px) scale(0.99);
+        }
+
+        /* Kafelki kopalni kasy */
+        .mine-tile {
+            aspect-ratio: 1 / 1;
+            background: linear-gradient(165deg, #25332a 0%, #162019 100%);
+            border: 1px solid rgba(167, 243, 208, 0.18);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 10px rgba(0, 0, 0, 0.45);
+            transition: transform 0.12s ease, border-color 0.15s ease, background 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .mine-tile:hover:not(:disabled):not(.revealed) {
+            transform: translateY(-2px);
+            border-color: rgba(74, 222, 128, 0.55);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 6px 16px rgba(16, 185, 129, 0.18);
+        }
+
+        .mine-tile:active:not(:disabled):not(.revealed) {
+            transform: translateY(1px) scale(0.97);
+        }
+
+        .mine-tile.gem {
+            background: linear-gradient(160deg, rgba(16, 185, 129, 0.34) 0%, rgba(6, 78, 59, 0.65) 100%);
+            border-color: rgba(52, 211, 153, 0.65);
+            box-shadow: 0 0 16px rgba(16, 185, 129, 0.22);
+        }
+
+        .mine-tile.bomb {
+            background: linear-gradient(160deg, rgba(220, 38, 38, 0.45) 0%, rgba(127, 29, 29, 0.72) 100%);
+            border-color: rgba(248, 113, 113, 0.75);
+            box-shadow: 0 0 18px rgba(239, 68, 68, 0.28);
+        }
+
+        .mine-tile.dimmed {
+            opacity: 0.42;
+            background: rgba(15, 23, 18, 0.55);
+            border-color: rgba(255, 255, 255, 0.06);
+        }
+
+        /* Animacja losowania skrzyni */
+        @keyframes pulseRoll {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.03); }
+        }
+
+        .rolling-anim {
+            animation: pulseRoll 0.25s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body>
+    <!-- Świat 3D w tle -->
+    <canvas id="bg-canvas"></canvas>
+    <div class="scene-vignette"></div>
+
+    <!-- Powiadomienia zamiast alert() -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+    <!-- Główny kontener aplikacji -->
+    <div class="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-7 sm:py-10 flex flex-col min-h-screen">
+        <!-- Nagłówek -->
+        <header class="text-center mb-8 sm:mb-10">
+            <div class="inline-flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-emerald-950/90 border border-emerald-400/35 shadow-xl shadow-black/50 mb-4 select-none">
+                <!-- Ikona Creepera w SVG -->
+                <svg viewBox="0 0 24 24" class="w-10 h-10 sm:w-12 sm:h-12" aria-hidden="true">
+                    <rect x="2" y="2" width="20" height="20" rx="3" fill="#15803d" />
+                    <rect x="5" y="6" width="4" height="4" fill="#052e16" />
+                    <rect x="15" y="6" width="4" height="4" fill="#052e16" />
+                    <rect x="9" y="10" width="6" height="3" fill="#052e16" />
+                    <rect x="7" y="13" width="3" height="5" fill="#052e16" />
+                    <rect x="14" y="13" width="3" height="5" fill="#052e16" />
+                </svg>
+            </div>
+
+            <h1 id="brand-title" class="text-3xl sm:text-5xl font-black tracking-tight text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)] cursor-pointer select-none">
+                POKÓJ MATOŁÓW
+            </h1>
+            <p class="mt-2 text-sm sm:text-base text-emerald-100/75 max-w-xl mx-auto">
+                Oficjalny hub społeczności, codzienna skrzynia z dropem oraz kopalnia kasy z kodami weryfikacyjnymi.
+            </p>
+
+            <!-- Górny pasek narzędzi (dźwięk + status sieci/cooldownu) -->
+            <div class="mt-4 flex flex-wrap items-center justify-center gap-2.5 text-xs">
+                <button id="sound-toggle-btn" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-950/85 hover:bg-emerald-900/90 border border-emerald-400/30 text-emerald-200 font-semibold flex items-center gap-2 transition cursor-pointer">
+                    <span id="sound-icon">🔊</span>
+                    <span id="sound-label">Dźwięki: WŁ</span>
+                </button>
+                <div class="px-3.5 py-2 rounded-xl bg-black/55 border border-white/10 text-emerald-100/75 flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span>Cooldown 24h (odświeżanie + sieć)</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Portale społecznościowe -->
+        <section aria-label="Portale społecznościowe" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mb-8">
+            <a href="http://tiktok.com/@pokoj_matolow" target="_blank" rel="noopener noreferrer" class="portal-btn rounded-2xl p-4 flex items-center gap-3.5 hover:border-pink-400/50 hover:shadow-[0_14px_30px_rgba(236,72,153,0.16)]">
+                <div class="w-11 h-11 rounded-xl bg-pink-500/15 border border-pink-400/30 flex items-center justify-center text-pink-300 font-black text-lg shrink-0">
+                    TT
+                </div>
+                <div class="min-w-0">
+                    <div class="text-sm font-bold text-white truncate">TikTok</div>
+                    <div class="text-xs text-emerald-100/60 truncate">@pokoj_matolow</div>
+                </div>
+            </a>
+
+            <a href="https://tipply.pl/@pokojmatolow" target="_blank" rel="noopener noreferrer" class="portal-btn rounded-2xl p-4 flex items-center gap-3.5 hover:border-amber-400/50 hover:shadow-[0_14px_30px_rgba(251,191,36,0.16)]">
+                <div class="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-300 font-black text-lg shrink-0">
+                    TP
+                </div>
+                <div class="min-w-0">
+                    <div class="text-sm font-bold text-white truncate">Tipply</div>
+                    <div class="text-xs text-emerald-100/60 truncate">@pokojmatolow</div>
+                </div>
+            </a>
+
+            <a href="https://www.instagram.com/kl4mek_29" target="_blank" rel="noopener noreferrer" class="portal-btn rounded-2xl p-4 flex items-center gap-3.5 hover:border-purple-400/50 hover:shadow-[0_14px_30px_rgba(192,132,252,0.16)]">
+                <div class="w-11 h-11 rounded-xl bg-purple-500/15 border border-purple-400/30 flex items-center justify-center text-purple-300 font-black text-lg shrink-0">
+                    IG
+                </div>
+                <div class="min-w-0">
+                    <div class="text-sm font-bold text-white truncate">Instagram</div>
+                    <div class="text-xs text-emerald-100/60 truncate">@kl4mek_29</div>
+                </div>
+            </a>
+
+            <a href="https://discord.gg/RgCZ5UjQfG" target="_blank" rel="noopener noreferrer" class="portal-btn rounded-2xl p-4 flex items-center gap-3.5 hover:border-indigo-400/50 hover:shadow-[0_14px_30px_rgba(129,140,248,0.16)]">
+                <div class="w-11 h-11 rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-indigo-300 font-black text-lg shrink-0">
+                    DC
+                </div>
+                <div class="min-w-0">
+                    <div class="text-sm font-bold text-white truncate">Discord</div>
+                    <div class="text-xs text-emerald-100/60 truncate">Dołącz na serwer</div>
+                </div>
+            </a>
+        </section>
+
+        <!-- Dwie główne sekcje: Skrzynia Dropu + Kopalnia Kasy -->
+        <main class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start flex-1">
+            <!-- 1. SKRZYNIA Z DROPEM -->
+            <section class="hub-card rounded-3xl p-5 sm:p-7">
+                <div class="flex items-start justify-between gap-3 mb-5">
+                    <div>
+                        <span class="inline-block text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-400/25 mb-2">
+                            Codzienny Drop • 24h
+                        </span>
+                        <h2 class="text-xl sm:text-2xl font-extrabold text-white">Skrzynia z Dropem</h2>
+                        <p class="text-xs sm:text-sm text-emerald-100/65 mt-0.5">
+                            Jedno losowanie na 24 godziny z dokładnymi szansami procentowymi.
+                        </p>
+                    </div>
+                    <div id="chest-cooldown-badge" class="px-3 py-1.5 rounded-xl bg-black/50 border border-white/10 text-xs font-mono-code text-emerald-300 shrink-0">
+                        GOTOWA
+                    </div>
+                </div>
+
+                <!-- Ekran wyniku losowania -->
+                <div id="chest-result-box" class="rounded-2xl bg-black/45 border border-white/10 p-5 text-center mb-5 min-h-[146px] flex flex-col items-center justify-center">
+                    <div class="text-3xl mb-2">🎁</div>
+                    <div id="chest-item-name" class="text-lg sm:text-xl font-extrabold text-white">
+                        Kliknij przycisk, aby otworzyć skrzynię
+                    </div>
+                    <div id="chest-item-chance" class="text-xs text-emerald-200/70 mt-1">
+                        Szanse zaczynają się od 30.00% aż po 0.01%
+                    </div>
+                </div>
+
+                <!-- Unikatowy kod i instrukcja po wylosowaniu -->
+                <div id="chest-claim-panel" class="hidden rounded-2xl bg-emerald-950/45 border border-emerald-400/30 p-4 mb-5 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-300">Twój unikatowy kod</span>
+                        <button id="copy-chest-code-btn" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-xs font-semibold text-emerald-200 transition cursor-pointer">
+                            Kopiuj kod
+                        </button>
+                    </div>
+                    <div id="chest-code-value" class="font-mono-code text-sm sm:text-base font-bold text-white bg-black/55 px-3 py-2 rounded-xl border border-white/10 break-all select-all">
+                        -
+                    </div>
+                    <div class="text-xs text-emerald-100/85 space-y-1 leading-relaxed bg-black/35 rounded-xl p-3 border border-white/5">
+                        <p class="font-semibold text-emerald-300">Instrukcja odbioru nagrody:</p>
+                        <p>• Masz <strong class="text-white">24h</strong> na odebranie nagrody.</p>
+                        <p>• Wyślij kod kryptograficzny na <strong class="text-white">tickecie na Discordzie</strong>.</p>
+                        <p>• Po zweryfikowaniu nagrody przez administrację mamy <strong class="text-white">48 godzin</strong> na dostarczenie nagrody.</p>
+                    </div>
+                </div>
+
+                <!-- Przycisk otwarcia -->
+                <button id="open-chest-btn" type="button" class="w-full py-3.5 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-400 disabled:cursor-not-allowed text-stone-950 font-extrabold text-sm sm:text-base tracking-wide shadow-lg shadow-emerald-950/60 transition cursor-pointer mb-5">
+                    OTWÓRZ SKRZYNIĘ DROPÓW
+                </button>
+
+                <!-- Tabela szans dropów -->
+                <div>
+                    <div class="flex items-center justify-between mb-2.5">
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-100/70">Tabela dropów (łącznie 100%)</span>
+                        <span class="text-[11px] text-emerald-100/50">13 nagród</span>
+                    </div>
+                    <div id="loot-table-list" class="max-h-56 overflow-y-auto pr-1 space-y-1.5 text-xs"></div>
+                </div>
+            </section>
+
+            <!-- 2. KOPALNIA KASY -->
+            <section class="hub-card rounded-3xl p-5 sm:p-7">
+                <div class="flex items-start justify-between gap-3 mb-5">
+                    <div>
+                        <span class="inline-block text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-400/25 mb-2">
+                            Mini-Gra • Cooldown 24h
+                        </span>
+                        <h2 class="text-xl sm:text-2xl font-extrabold text-white">Kopalnia Kasy</h2>
+                        <p class="text-xs sm:text-sm text-emerald-100/65 mt-0.5">
+                            Startujesz od <strong class="text-amber-300">10 000$</strong>. Odkrywaj złoża, podbijaj mnożnik i uważaj na Creepery!
+                        </p>
+                    </div>
+                    <div id="mine-cooldown-badge" class="px-3 py-1.5 rounded-xl bg-black/50 border border-white/10 text-xs font-mono-code text-amber-300 shrink-0">
+                        GOTOWA
+                    </div>
+                </div>
+
+                <!-- Statystyki rozgrywki -->
+                <div class="grid grid-cols-3 gap-2.5 mb-4">
+                    <div class="rounded-2xl bg-black/45 border border-white/10 p-3">
+                        <div class="text-[11px] text-emerald-100/55">Aktualna kasa</div>
+                        <div id="mine-current-cash" class="text-base sm:text-lg font-extrabold text-amber-300 font-mono-code mt-0.5">10 000$</div>
+                    </div>
+                    <div class="rounded-2xl bg-black/45 border border-white/10 p-3">
+                        <div class="text-[11px] text-emerald-100/55">Mnożnik</div>
+                        <div id="mine-multiplier" class="text-base sm:text-lg font-extrabold text-emerald-300 font-mono-code mt-0.5">x1.00</div>
+                    </div>
+                    <div class="rounded-2xl bg-black/45 border border-white/10 p-3">
+                        <div class="text-[11px] text-emerald-100/55">Rekord kasy</div>
+                        <div id="mine-best-cash" class="text-base sm:text-lg font-extrabold text-white font-mono-code mt-0.5">10 000$</div>
+                    </div>
+                </div>
+
+                <!-- Siatka 5x5 -->
+                <div id="mine-grid" class="grid grid-cols-5 gap-2 mb-4"></div>
+
+                <!-- Komunikat stanu gry -->
+                <div id="mine-status-box" class="rounded-2xl bg-black/45 border border-white/10 px-4 py-3 text-xs sm:text-sm text-emerald-100/85 mb-4">
+                    Wybierz bezpieczny kafelek, aby zwiększyć mnożnik, albo wypłać zgromadzoną kasę.
+                </div>
+
+                <!-- Przyciski akcji -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                    <button id="mine-start-btn" type="button" class="py-3 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-400 disabled:cursor-not-allowed text-stone-950 font-extrabold text-sm transition cursor-pointer">
+                        ROZPOCZNIJ KOPANIE (24h)
+                    </button>
+                    <button id="mine-cashout-btn" type="button" disabled class="py-3 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 disabled:cursor-not-allowed text-stone-950 font-extrabold text-sm transition cursor-pointer">
+                        WYPŁAĆ KASĘ I GENERUJ KOD
+                    </button>
+                </div>
+
+                <!-- Panel wypłaty i kod kryptograficzny dla Kopalni Kasy -->
+                <div id="mine-claim-panel" class="hidden rounded-2xl bg-amber-950/35 border border-amber-400/35 p-4 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-amber-300">Kod wypłaty z Kopalni Kasy</span>
+                        <button id="copy-mine-code-btn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 border border-amber-300/40 text-xs font-semibold text-amber-200 transition cursor-pointer">
+                            Kopiuj kod
+                        </button>
+                    </div>
+                    <div id="mine-code-value" class="font-mono-code text-sm sm:text-base font-bold text-white bg-black/55 px-3 py-2 rounded-xl border border-white/10 break-all select-all">
+                        -
+                    </div>
+                    <div class="text-xs text-emerald-100/85 space-y-1 leading-relaxed bg-black/35 rounded-xl p-3 border border-white/5">
+                        <p class="font-semibold text-amber-300">Instrukcja odbioru nagrody za Kopalnię Kasy:</p>
+                        <p>• Masz <strong class="text-white">24h</strong> na odebranie nagrody.</p>
+                        <p>• Wyślij kod kryptograficzny na <strong class="text-white">tickecie na Discordzie</strong>.</p>
+                        <p>• Po zweryfikowaniu nagrody przez administrację mamy <strong class="text-white">48 godzin</strong> na dostarczenie nagrody.</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Stopka z tajną kłódką właściciela -->
+        <footer class="mt-10 pt-5 border-t border-white/10 flex items-center justify-between text-xs text-emerald-100/55">
+            <span>POKÓJ MATOŁÓW • Wszelkie prawa zastrzeżone</span>
+            <button id="open-admin-btn" type="button" title="Weryfikacja kodów" class="px-3 py-1.5 rounded-xl bg-black/50 hover:bg-black/75 border border-white/10 text-emerald-100/75 hover:text-white transition cursor-pointer">
+                🔒 Weryfikacja
+            </button>
+        </footer>
+    </div>
+
+    <!-- Modal Właściciela (Weryfikacja Kodów Kryptograficznych) -->
+    <div id="admin-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="w-full max-w-md rounded-3xl bg-[#0c140f] border border-emerald-400/30 shadow-2xl p-6">
+            <div class="flex items-center justify-between gap-3 mb-4">
+                <h3 class="text-lg font-extrabold text-white">Panel Weryfikacji Kodów</h3>
+                <button id="close-admin-btn" type="button" class="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/10 text-emerald-100 flex items-center justify-center transition cursor-pointer" aria-label="Zamknij">
+                    ✕
+                </button>
+            </div>
+
+            <div id="admin-login-view" class="space-y-4">
+                <p class="text-xs text-emerald-100/70">
+                    Wpisz hasło administracyjne, aby odblokować weryfikator kodów ze skrzyni oraz kopalni kasy.
+                </p>
+                <input id="admin-password-input" type="password" placeholder="Hasło administratora" class="w-full px-4 py-3 rounded-xl bg-black/60 border border-white/15 text-white text-sm focus:outline-none focus:border-emerald-400">
+                <button id="admin-login-btn" type="button" class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-sm transition cursor-pointer">
+                    Odblokuj weryfikator
+                </button>
+            </div>
+
+            <div id="admin-verifier-view" class="hidden space-y-4">
+                <p class="text-xs text-emerald-100/70">
+                    Wklej kod gracza (format <span class="font-mono-code text-emerald-300">PM-...</span> lub <span class="font-mono-code text-amber-300">PMC-...</span>), aby sprawdzić autentyczność i nagrodę.
+                </p>
+                <input id="verify-code-input" type="text" placeholder="np. PM-A1B2-C3D4-E5F6" class="w-full px-4 py-3 rounded-xl bg-black/60 border border-white/15 text-white font-mono-code text-sm uppercase focus:outline-none focus:border-emerald-400">
+                <button id="verify-code-btn" type="button" class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-sm transition cursor-pointer">
+                    Sprawdź kod
+                </button>
+                <div id="verify-output-box" class="hidden rounded-2xl bg-black/55 border border-white/10 p-4 text-xs space-y-1.5"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            'use strict';
+
+            // =========================================================================
+            // 1. TABELA DROPÓW (DOKŁADNIE 100.00%) I KRYPTOGRAFIA KODÓW
+            // =========================================================================
+            const LOOT_ITEMS = [
+                { id: 'sign_retry', name: 'sproboj ponownie jutro, gratis podpis', chance: 30.00, rarity: 'Zwykły' },
+                { id: 'cash_100k', name: '100k', chance: 20.00, rarity: 'Pospolity' },
+                { id: 'cash_500k', name: '500k', chance: 10.00, rarity: 'Niepospolity' },
+                { id: 'key_rare', name: 'klucz rzadki', chance: 10.00, rarity: 'Rzadki' },
+                { id: 'cash_1mln', name: '1mln', chance: 5.00, rarity: 'Epicki' },
+                { id: 'key_epic', name: 'klucz epicki', chance: 5.00, rarity: 'Epicki' },
+                { id: 'voucher_fly_haste1', name: '1x bon na latanie 1x bon na szybkość kopania', chance: 5.00, rarity: 'Epicki' },
+                { id: 'voucher_fly_haste2', name: '1x bon na latanie 2x bon na szybkosc kopania', chance: 5.00, rarity: 'Epicki' },
+                { id: 'harvester_2', name: 'kombajn 2', chance: 5.00, rarity: 'Epicki' },
+                { id: 'key_legendary', name: 'klucz legendarny', chance: 3.00, rarity: 'Legendarny' },
+                { id: 'cash_5mln', name: '5mln', chance: 1.00, rarity: 'Mityczny' },
+                { id: 'star_elytra', name: 'gwiezdna elytra', chance: 0.99, rarity: 'Gwiezdny' },
+                { id: 'star_harvester', name: 'gwiezdny kombajn', chance: 0.01, rarity: 'Boski' }
+            ];
+
+            const ADMIN_PASSWORD_PLAIN = 'kl4mek2026';
+            const SECRET_SALT = 'POKOJ_MATOLOW_KL4MEK29_2026_SECRET_KEY';
+            const COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+            /**
+             * Deterministyczny 32-bitowy hash FNV-1a dla kodów weryfikacyjnych.
+             */
+            function simpleHash(str) {
+                let hash = 0x811c9dc5;
+                for (let i = 0; i < str.length; i++) {
+                    hash ^= str.charCodeAt(i);
+                    hash = Math.imul(hash, 0x01000193);
+                }
+                return (hash >>> 0).toString(16).toUpperCase().padStart(8, '0');
+            }
+
+            /**
+             * Generuje losowy kod hex o zadanej długości.
+             */
+            function randomHex(len) {
+                const chars = '0123456789ABCDEF';
+                let out = '';
+                try {
+                    if (window.crypto && window.crypto.getRandomValues) {
+                        const arr = new Uint8Array(len);
+                        window.crypto.getRandomValues(arr);
+                        for (let i = 0; i < len; i++) {
+                            out += chars[arr[i] % chars.length];
+                        }
+                        return out;
+                    }
+                } catch (_) {
+                    // Fallback na Math.random
+                }
+                for (let i = 0; i < len; i++) {
+                    out += chars[Math.floor(Math.random() * chars.length)];
+                }
+                return out;
+            }
+
+            /**
+             * Tworzy podpisany kod kryptograficzny:
+             * PREFIX-PAYLOAD-CHECKSUM (np. PM-01-XXXX-HHMM-CSUM)
+             */
+            function generateSignedCode(prefix, payloadTag) {
+                const cleanPayload = String(payloadTag).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+                const nonce = randomHex(4);
+                const nowTag = Date.now().toString(36).toUpperCase().slice(-4).padStart(4, '0');
+                const core = `${prefix}-${cleanPayload}-${nonce}-${nowTag}`;
+                const sig = simpleHash(`${core}|${SECRET_SALT}`).slice(0, 6);
+                return `${core}-${sig}`;
+            }
+
+            /**
+             * Weryfikuje podpisany kod kryptograficzny i zwraca jego szczegóły.
+             */
+            function verifySignedCode(rawCode) {
+                if (!rawCode || typeof rawCode !== 'string') {
+                    return { valid: false, reason: 'Brak kodu do sprawdzenia.' };
+                }
+                const normalized = rawCode.trim().toUpperCase();
+                const parts = normalized.split('-');
+                if (parts.length !== 5) {
+                    return { valid: false, reason: 'Nieprawidłowy format kodu (oczekiwano 5 członów oddzielonych myślnikiem).' };
+                }
+                const [prefix, payloadTag, nonce, timeTag, sig] = parts;
+                if (prefix !== 'PM' && prefix !== 'PMC') {
+                    return { valid: false, reason: 'Nieznany prefiks kodu (dozwolone: PM lub PMC).' };
+                }
+                if (!/^[A-Z0-9]{1,12}$/.test(payloadTag) || !/^[0-9A-F]{4}$/.test(nonce) || !/^[A-Z0-9]{4}$/.test(timeTag) || !/^[0-9A-F]{6}$/.test(sig)) {
+                    return { valid: false, reason: 'Kod zawiera niepoprawne znaki.' };
+                }
+                const core = `${prefix}-${payloadTag}-${nonce}-${timeTag}`;
+                const expectedSig = simpleHash(`${core}|${SECRET_SALT}`).slice(0, 6);
+                if (sig !== expectedSig) {
+                    return { valid: false, reason: 'Suma kontrolna nie zgadza się — kod może być sfałszowany lub błędnie przepisany.' };
+                }
+
+                if (prefix === 'PM') {
+                    const idx = parseInt(payloadTag, 10);
+                    const item = Number.isInteger(idx) && idx >= 0 && idx < LOOT_ITEMS.length ? LOOT_ITEMS[idx] : null;
+                    return {
+                        valid: true,
+                        code: normalized,
+                        source: 'Skrzynia z Dropem',
+                        rewardName: item ? item.name : `Nagroda #${payloadTag}`,
+                        rarity: item ? item.rarity : 'Nieznana',
+                        chance: item ? `${item.chance.toFixed(2)}%` : '-',
+                        timeTag
+                    };
+                }
+
+                const cashMatch = /^CASH(\d+)$/.exec(payloadTag);
+                const amount = cashMatch ? parseInt(cashMatch[1], 10) : null;
+                return {
+                    valid: true,
+                    code: normalized,
+                    source: 'Kopalnia Kasy',
+                    rewardName: amount !== null ? `${formatCash(amount)} w Kopalni Kasy` : `Wygrana ${payloadTag}`,
+                    rarity: 'Mini-Gra',
+                    chance: 'Wypracowana',
+                    timeTag
+                };
+            }
+
+            // =========================================================================
+            // 2. DŹWIĘKI WEBAUDIO ORAZ POWIADOMIENIA TOAST
+            // =========================================================================
+            let soundEnabled = true;
+            let audioCtx = null;
+
+            function getAudioContext() {
+                if (!soundEnabled) return null;
+                try {
+                    const Ctx = window.AudioContext || window.webkitAudioContext;
+                    if (!Ctx) return null;
+                    if (!audioCtx) {
+                        audioCtx = new Ctx();
+                    }
+                    if (audioCtx.state === 'suspended') {
+                        audioCtx.resume();
+                    }
+                    return audioCtx;
+                } catch (_) {
+                    return null;
+                }
+            }
+
+            function playTone(freq, duration = 0.12, type = 'square', gainVal = 0.05, delay = 0) {
+                const ctx = getAudioContext();
+                if (!ctx) return;
+                try {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+                    gain.gain.setValueAtTime(0.0001, ctx.currentTime + delay);
+                    gain.gain.exponentialRampToValueAtTime(gainVal, ctx.currentTime + delay + 0.015);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + delay + duration);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(ctx.currentTime + delay);
+                    osc.stop(ctx.currentTime + delay + duration + 0.02);
+                } catch (_) {
+                    // Ignoruj błędy audio w przeglądarkach blokujących dźwięk
+                }
+            }
+
+            const sfx = {
+                tick: () => playTone(520, 0.05, 'triangle', 0.04, 0),
+                gem: () => {
+                    playTone(660, 0.1, 'triangle', 0.05, 0);
+                    playTone(990, 0.14, 'triangle', 0.05, 0.07);
+                },
+                win: () => {
+                    playTone(523.25, 0.11, 'square', 0.04, 0);
+                    playTone(659.25, 0.11, 'square', 0.04, 0.1);
+                    playTone(783.99, 0.14, 'square', 0.045, 0.2);
+                    playTone(1046.5, 0.25, 'triangle', 0.06, 0.31);
+                },
+                boom: () => {
+                    playTone(165, 0.22, 'sawtooth', 0.06, 0);
+                    playTone(95, 0.28, 'square', 0.05, 0.08);
+                }
+            };
+
+            function showToast(message, isError = false) {
+                const container = document.getElementById('toast-container');
+                if (!container) return;
+                const toast = document.createElement('div');
+                toast.className = `pointer-events-auto rounded-2xl px-4 py-3 text-xs sm:text-sm font-semibold shadow-2xl border transition-all duration-200 ${
+                    isError
+                        ? 'bg-red-950/95 border-red-400/50 text-red-100'
+                        : 'bg-emerald-950/95 border-emerald-400/45 text-emerald-100'
+                }`;
+                toast.textContent = message;
+                container.appendChild(toast);
+
+                setTimeout(() => {
+                    toast.style.opacity = '0';
+                    toast.style.transform = 'translateY(-6px)';
+                    setTimeout(() => toast.remove(), 220);
+                }, 3200);
+            }
+
+            function copyTextToClipboard(text, successMsg = 'Skopiowano kod do schowka!') {
+                if (!text || text === '-') return;
+                try {
+                    if (navigator.clipboard && window.isSecureContext) {
+                        navigator.clipboard.writeText(text).then(
+                            () => showToast(successMsg),
+                            () => fallbackCopy(text, successMsg)
+                        );
+                        return;
+                    }
+                } catch (_) {
+                    // Przejdź do fallbacku
+                }
+                fallbackCopy(text, successMsg);
+            }
+
+            function fallbackCopy(text, successMsg) {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    showToast(successMsg);
+                } catch (_) {
+                    showToast('Zaznacz i skopiuj kod ręcznie', true);
+                }
+            }
+
+            function formatCash(val) {
+                return `${Math.max(0, Math.floor(val)).toLocaleString('pl-PL').replace(/,/g, ' ')}$`;
+            }
+
+            function formatRemainingTime(ms) {
+                const totalSec = Math.max(0, Math.ceil(ms / 1000));
+                const h = Math.floor(totalSec / 3600);
+                const m = Math.floor((totalSec % 3600) / 60);
+                const s = totalSec % 60;
+                return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            }
+
+            // =========================================================================
+            // 3. COOLDOWN 24H (LOCALSTORAGE + KONTEKST SIECIOWY)
+            // =========================================================================
+            function getNetworkFingerprint() {
+                const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || {};
+                const type = conn.effectiveType || conn.type || 'net';
+                const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'tz';
+                return `${type}|${tz}`;
+            }
+
+            function loadCooldown(key) {
+                try {
+                    const raw = localStorage.getItem(key);
+                    if (!raw) return 0;
+                    const parsed = JSON.parse(raw);
+                    if (typeof parsed === 'number') return parsed;
+                    if (parsed && typeof parsed.expiresAt === 'number') {
+                        return parsed.expiresAt;
+                    }
+                } catch (_) {
+                    // Ignoruj uszkodzony wpis
+                }
+                return 0;
+            }
+
+            function saveCooldown(key, durationMs = COOLDOWN_MS) {
+                const expiresAt = Date.now() + durationMs;
+                const payload = {
+                    expiresAt,
+                    net: getNetworkFingerprint(),
+                    savedAt: Date.now()
+                };
+                try {
+                    localStorage.setItem(key, JSON.stringify(payload));
+                } catch (_) {
+                    // Ignoruj brak miejsca w storage
+                }
+                return expiresAt;
+            }
+
+            // =========================================================================
+            // 4. SKRZYNIA Z DROPEM (DOKŁADNE WAGI PROCENTOWE)
+            // =========================================================================
+            const CHEST_COOLDOWN_KEY = 'pm_chest_cooldown_v1';
+            let isRollingChest = false;
+
+            function rollWeightedLoot() {
+                const totalChance = LOOT_ITEMS.reduce((sum, item) => sum + item.chance, 0);
+                let roll = Math.random() * totalChance;
+                for (let i = 0; i < LOOT_ITEMS.length; i++) {
+                    roll -= LOOT_ITEMS[i].chance;
+                    if (roll <= 0) {
+                        return { item: LOOT_ITEMS[i], index: i };
+                    }
+                }
+                const lastIdx = LOOT_ITEMS.length - 1;
+                return { item: LOOT_ITEMS[lastIdx], index: lastIdx };
+            }
+
+            function renderLootTable() {
+                const listEl = document.getElementById('loot-table-list');
+                if (!listEl) return;
+                listEl.innerHTML = '';
+
+                LOOT_ITEMS.forEach((item) => {
+                    const row = document.createElement('div');
+                    const isUltraRare = item.chance <= 1.0;
+                    row.className = `flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${
+                        isUltraRare
+                            ? 'bg-amber-500/10 border-amber-400/25 text-amber-100'
+                            : 'bg-black/35 border-white/5 text-emerald-100/85'
+                    }`;
+
+                    const left = document.createElement('div');
+                    left.className = 'min-w-0 flex items-center gap-2';
+
+                    const badge = document.createElement('span');
+                    badge.className = `text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${
+                        isUltraRare ? 'bg-amber-400/20 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'
+                    }`;
+                    badge.textContent = item.rarity;
+
+                    const name = document.createElement('span');
+                    name.className = 'font-medium truncate';
+                    name.textContent = item.name;
+
+                    left.appendChild(badge);
+                    left.appendChild(name);
+
+                    const chance = document.createElement('span');
+                    chance.className = `font-mono-code font-bold shrink-0 ${
+                        isUltraRare ? 'text-amber-300' : 'text-emerald-300'
+                    }`;
+                    chance.textContent = `${item.chance.toFixed(2)}%`;
+
+                    row.appendChild(left);
+                    row.appendChild(chance);
+                    listEl.appendChild(row);
+                });
+            }
+
+            function handleOpenChest() {
+                if (isRollingChest) return;
+                const expiresAt = loadCooldown(CHEST_COOLDOWN_KEY);
+                if (Date.now() < expiresAt) {
+                    sfx.boom();
+                    showToast(`Skrzynia dostępna za ${formatRemainingTime(expiresAt - Date.now())}`, true);
+                    return;
+                }
+
+                isRollingChest = true;
+                const openBtn = document.getElementById('open-chest-btn');
+                const resultBox = document.getElementById('chest-result-box');
+                const nameEl = document.getElementById('chest-item-name');
+                const chanceEl = document.getElementById('chest-item-chance');
+                const claimPanel = document.getElementById('chest-claim-panel');
+                const codeValEl = document.getElementById('chest-code-value');
+
+                if (openBtn) openBtn.disabled = true;
+                if (claimPanel) claimPanel.classList.add('hidden');
+                if (resultBox) resultBox.classList.add('rolling-anim');
+
+                const { item, index } = rollWeightedLoot();
+                let ticks = 0;
+                const maxTicks = 16;
+
+                const interval = setInterval(() => {
+                    ticks++;
+                    const previewItem = LOOT_ITEMS[Math.floor(Math.random() * LOOT_ITEMS.length)];
+                    if (nameEl) nameEl.textContent = previewItem.name;
+                    if (chanceEl) chanceEl.textContent = `Losowanie... (${previewItem.chance.toFixed(2)}%)`;
+                    sfx.tick();
+
+                    if (ticks >= maxTicks) {
+                        clearInterval(interval);
+                        if (resultBox) resultBox.classList.remove('rolling-anim');
+
+                        saveCooldown(CHEST_COOLDOWN_KEY, COOLDOWN_MS);
+                        const code = generateSignedCode('PM', String(index).padStart(2, '0'));
+
+                        if (nameEl) nameEl.textContent = item.name;
+                        if (chanceEl) chanceEl.textContent = `Rzadkość: ${item.rarity} • Szansa: ${item.chance.toFixed(2)}%`;
+                        if (codeValEl) codeValEl.textContent = code;
+                        if (claimPanel) claimPanel.classList.remove('hidden');
+
+                        if (item.chance <= 1.0) {
+                            sfx.win();
+                        } else {
+                            sfx.gem();
+                        }
+                        showToast(`Wylosowano: ${item.name}`);
+
+                        isRollingChest = false;
+                        updateCooldownBadges();
+                    }
+                }, 75);
+            }
+
+            // =========================================================================
+            // 5. KOPALNIA KASY (START OD 10 000$, MNOŻNIK, CREEPERY, KOD PMC-)
+            // =========================================================================
+            const MINE_COOLDOWN_KEY = 'pm_mine_cooldown_v1';
+            const MINE_BEST_KEY = 'pm_mine_best_v1';
+            const BASE_CASH = 10000;
+            const GRID_SIZE = 25;
+            const BOMB_COUNT = 5;
+
+            let mineActive = false;
+            let mineCash = BASE_CASH;
+            let mineMultiplier = 1.0;
+            let mineBestCash = BASE_CASH;
+            let bombIndices = new Set();
+            let revealedIndices = new Set();
+
+            function loadMineBest() {
+                try {
+                    const saved = parseInt(localStorage.getItem(MINE_BEST_KEY) || '', 10);
+                    if (!Number.isNaN(saved) && saved >= BASE_CASH) {
+                        mineBestCash = saved;
+                    }
+                } catch (_) {
+                    // Ignoruj błędy storage
+                }
+            }
+
+            function saveMineBest(val) {
+                if (val > mineBestCash) {
+                    mineBestCash = val;
+                    try {
+                        localStorage.setItem(MINE_BEST_KEY, String(mineBestCash));
+                    } catch (_) {
+                        // Ignoruj błędy storage
+                    }
+                }
+            }
+
+            function updateMineHud() {
+                const cashEl = document.getElementById('mine-current-cash');
+                const multEl = document.getElementById('mine-multiplier');
+                const bestEl = document.getElementById('mine-best-cash');
+                const cashoutBtn = document.getElementById('mine-cashout-btn');
+
+                if (cashEl) cashEl.textContent = formatCash(mineCash);
+                if (multEl) multEl.textContent = `x${mineMultiplier.toFixed(2)}`;
+                if (bestEl) bestEl.textContent = formatCash(mineBestCash);
+                if (cashoutBtn) cashoutBtn.disabled = !mineActive || revealedIndices.size === 0;
+            }
+
+            function setMineStatus(text) {
+                const statusEl = document.getElementById('mine-status-box');
+                if (statusEl) statusEl.textContent = text;
+            }
+
+            function buildMineGrid() {
+                const gridEl = document.getElementById('mine-grid');
+                if (!gridEl) return;
+                gridEl.innerHTML = '';
+
+                for (let i = 0; i < GRID_SIZE; i++) {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.dataset.index = String(i);
+                    btn.className = 'mine-tile rounded-xl flex items-center justify-center text-base sm:text-lg font-bold text-emerald-100/70 select-none cursor-pointer disabled:cursor-not-allowed';
+                    btn.textContent = '⛏️';
+                    btn.disabled = !mineActive || revealedIndices.has(i);
+
+                    if (revealedIndices.has(i)) {
+                        if (bombIndices.has(i)) {
+                            btn.classList.add('bomb', 'revealed');
+                            btn.textContent = '💥';
+                        } else {
+                            btn.classList.add('gem', 'revealed');
+                            btn.textContent = '💎';
+                        }
+                    } else if (!mineActive && bombIndices.size > 0) {
+                        if (bombIndices.has(i)) {
+                            btn.classList.add('bomb', 'dimmed');
+                            btn.textContent = '💣';
+                        } else {
+                            btn.classList.add('gem', 'dimmed');
+                            btn.textContent = '💎';
+                        }
+                    }
+
+                    btn.addEventListener('click', () => handleMineTileClick(i));
+                    gridEl.appendChild(btn);
+                }
+            }
+
+            function startMineGame() {
+                if (mineActive) return;
+                const expiresAt = loadCooldown(MINE_COOLDOWN_KEY);
+                if (Date.now() < expiresAt) {
+                    sfx.boom();
+                    showToast(`Kopalnia Kasy dostępna za ${formatRemainingTime(expiresAt - Date.now())}`, true);
+                    return;
+                }
+
+                saveCooldown(MINE_COOLDOWN_KEY, COOLDOWN_MS);
+                mineActive = true;
+                mineCash = BASE_CASH;
+                mineMultiplier = 1.0;
+                revealedIndices = new Set();
+                bombIndices = new Set();
+
+                while (bombIndices.size < BOMB_COUNT) {
+                    bombIndices.add(Math.floor(Math.random() * GRID_SIZE));
+                }
+
+                const claimPanel = document.getElementById('mine-claim-panel');
+                if (claimPanel) claimPanel.classList.add('hidden');
+
+                saveMineBest(mineCash);
+                updateMineHud();
+                buildMineGrid();
+                updateCooldownBadges();
+                setMineStatus('Rozpoczęto kopanie! Odkryj bezpieczny kafelek, aby zwiększyć mnożnik.');
+                sfx.gem();
+            }
+
+            function handleMineTileClick(index) {
+                if (!mineActive || revealedIndices.has(index)) return;
+                revealedIndices.add(index);
+
+                if (bombIndices.has(index)) {
+                    mineActive = false;
+                    mineCash = 0;
+                    mineMultiplier = 1.0;
+                    buildMineGrid();
+                    updateMineHud();
+                    setMineStatus('BUM! Trafiłeś na minę/Creepera i straciłeś całą kasę z tej rundy.');
+                    sfx.boom();
+                    showToast('Trafiono na minę! Koniec kopania.', true);
+                    return;
+                }
+
+                const safeStep = revealedIndices.size;
+                mineMultiplier = Number((1 + safeStep * 0.25).toFixed(2));
+                mineCash = Math.round(BASE_CASH * mineMultiplier);
+                saveMineBest(mineCash);
+
+                buildMineGrid();
+                updateMineHud();
+                setMineStatus(`Złoto/diament odkryty! Mnożnik wynosi teraz x${mineMultiplier.toFixed(2)} (${formatCash(mineCash)}).`);
+                sfx.gem();
+            }
+
+            function cashoutMineGame() {
+                if (!mineActive || revealedIndices.size === 0) return;
+                const payout = mineCash;
+                mineActive = false;
+                saveMineBest(payout);
+
+                const code = generateSignedCode('PMC', `CASH${payout}`);
+                const claimPanel = document.getElementById('mine-claim-panel');
+                const codeValEl = document.getElementById('mine-code-value');
+
+                if (codeValEl) codeValEl.textContent = code;
+                if (claimPanel) claimPanel.classList.remove('hidden');
+
+                buildMineGrid();
+                updateMineHud();
+                setMineStatus(`Wypłacono ${formatCash(payout)}! Wyślij wygenerowany kod na tickecie Discord.`);
+                sfx.win();
+                showToast(`Wypłacono ${formatCash(payout)}!`);
+            }
+
+            // =========================================================================
+            // 6. AKTUALIZACJA ODLICZANIA COOLDOWNU
+            // =========================================================================
+            function updateCooldownBadges() {
+                const now = Date.now();
+                const chestExp = loadCooldown(CHEST_COOLDOWN_KEY);
+                const mineExp = loadCooldown(MINE_COOLDOWN_KEY);
+
+                const chestBadge = document.getElementById('chest-cooldown-badge');
+                const openChestBtn = document.getElementById('open-chest-btn');
+                if (chestBadge) {
+                    if (now < chestExp) {
+                        chestBadge.textContent = formatRemainingTime(chestExp - now);
+                        chestBadge.classList.remove('text-emerald-300');
+                        chestBadge.classList.add('text-amber-300');
+                    } else {
+                        chestBadge.textContent = 'GOTOWA';
+                        chestBadge.classList.remove('text-amber-300');
+                        chestBadge.classList.add('text-emerald-300');
+                    }
+                }
+                if (openChestBtn && !isRollingChest) {
+                    openChestBtn.disabled = now < chestExp;
+                }
+
+                const mineBadge = document.getElementById('mine-cooldown-badge');
+                const startMineBtn = document.getElementById('mine-start-btn');
+                if (mineBadge) {
+                    if (now < mineExp) {
+                        mineBadge.textContent = formatRemainingTime(mineExp - now);
+                    } else {
+                        mineBadge.textContent = mineActive ? 'W TOKU' : 'GOTOWA';
+                    }
+                }
+                if (startMineBtn) {
+                    startMineBtn.disabled = mineActive || (now < mineExp);
+                }
+            }
+
+            // =========================================================================
+            // 7. PANEL WŁAŚCICIELA (WERYFIKACJA KODÓW)
+            // =========================================================================
+            function openAdminModal() {
+                const modal = document.getElementById('admin-modal');
+                if (!modal) return;
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                const pwdInput = document.getElementById('admin-password-input');
+                const verifierView = document.getElementById('admin-verifier-view');
+                if (verifierView && !verifierView.classList.contains('hidden')) {
+                    const codeInput = document.getElementById('verify-code-input');
+                    if (codeInput) codeInput.focus();
+                } else if (pwdInput) {
+                    pwdInput.focus();
+                }
+            }
+
+            function closeAdminModal() {
+                const modal = document.getElementById('admin-modal');
+                if (!modal) return;
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+
+            function handleAdminLogin() {
+                const input = document.getElementById('admin-password-input');
+                const loginView = document.getElementById('admin-login-view');
+                const verifierView = document.getElementById('admin-verifier-view');
+                const pwd = input ? input.value.trim() : '';
+
+                if (pwd && pwd === ADMIN_PASSWORD_PLAIN) {
+                    if (loginView) loginView.classList.add('hidden');
+                    if (verifierView) verifierView.classList.remove('hidden');
+                    sfx.gem();
+                    showToast('Odblokowano weryfikator kodów');
+                } else {
+                    sfx.boom();
+                    showToast('Nieprawidłowe hasło administratora', true);
+                }
+            }
+
+            function handleVerifyCode() {
+                const input = document.getElementById('verify-code-input');
+                const outputBox = document.getElementById('verify-output-box');
+                if (!input || !outputBox) return;
+
+                const result = verifySignedCode(input.value);
+                outputBox.classList.remove('hidden');
+                outputBox.innerHTML = '';
+
+                const statusLine = document.createElement('div');
+                statusLine.className = result.valid ? 'font-bold text-emerald-300 text-sm' : 'font-bold text-red-400 text-sm';
+                statusLine.textContent = result.valid ? '✅ KOD AUTENTYCZNY' : '❌ KOD NIEPRAWIDŁOWY';
+                outputBox.appendChild(statusLine);
+
+                if (!result.valid) {
+                    const reasonLine = document.createElement('div');
+                    reasonLine.className = 'text-red-200/85';
+                    reasonLine.textContent = result.reason;
+                    outputBox.appendChild(reasonLine);
+                    sfx.boom();
+                    return;
+                }
+
+                const rows = [
+                    ['Źródło', result.source],
+                    ['Nagroda', result.rewardName],
+                    ['Rzadkość / Typ', result.rarity],
+                    ['Szansa', result.chance]
+                ];
+
+                rows.forEach(([label, val]) => {
+                    const r = document.createElement('div');
+                    r.className = 'flex items-center justify-between gap-2 text-emerald-100/85';
+                    const k = document.createElement('span');
+                    k.className = 'text-emerald-100/55';
+                    k.textContent = `${label}:`;
+                    const v = document.createElement('span');
+                    v.className = 'font-semibold text-white text-right';
+                    v.textContent = val;
+                    r.appendChild(k);
+                    r.appendChild(v);
+                    outputBox.appendChild(r);
+                });
+
+                sfx.win();
+            }
+
+            // =========================================================================
+            // 8. ŚWIAT 3D THREE.JS (LEŚNY KLIMAT MINECRAFT SHADER)
+            // =========================================================================
+            function initForestScene() {
+                const canvas = document.getElementById('bg-canvas');
+                if (!canvas || typeof THREE === 'undefined') return;
+
+                let renderer;
+                try {
+                    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+                } catch (_) {
+                    return;
+                }
+
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setClearColor(0x070c09, 1);
+
+                const scene = new THREE.Scene();
+                scene.fog = new THREE.FogExp2(0x08120c, 0.036);
+
+                const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 120);
+                camera.position.set(0, 4.8, 15);
+                camera.lookAt(0, 2.2, 0);
+
+                // Oświetlenie w stylu leśnych shaderów
+                const hemiLight = new THREE.HemisphereLight(0x86efac, 0x052e16, 0.72);
+                scene.add(hemiLight);
+
+                const sunLight = new THREE.DirectionalLight(0xfef08a, 1.35);
+                sunLight.position.set(-14, 18, -10);
+                scene.add(sunLight);
+
+                const streamLight = new THREE.PointLight(0x34d399, 1.6, 14);
+                streamLight.position.set(4.5, 1.2, 2.5);
+                scene.add(streamLight);
+
+                // Podłoże trawiaste
+                const groundGeo = new THREE.PlaneGeometry(64, 64, 16, 16);
+                groundGeo.rotateX(-Math.PI / 2);
+                const groundMat = new THREE.MeshStandardMaterial({
+                    color: 0x112416,
+                    roughness: 0.92,
+                    metalness: 0.04
+                });
+                const ground = new THREE.Mesh(groundGeo, groundMat);
+                scene.add(ground);
+
+                // Strumyk po prawej stronie
+                const streamGeo = new THREE.PlaneGeometry(3.4, 48);
+                streamGeo.rotateX(-Math.PI / 2);
+                const streamMat = new THREE.MeshStandardMaterial({
+                    color: 0x0ea5e9,
+                    emissive: 0x042f2e,
+                    roughness: 0.18,
+                    metalness: 0.55,
+                    transparent: true,
+                    opacity: 0.78
+                });
+                const stream = new THREE.Mesh(streamGeo, streamMat);
+                stream.position.set(5.2, 0.04, 0);
+                scene.add(stream);
+
+                // Drzewa w stylu blokowym (pień + korona)
+                const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3f2617, roughness: 0.9 });
+                const leafMatDark = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.8 });
+                const leafMatBright = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.75 });
+                const trunkGeo = new THREE.BoxGeometry(1.1, 4.6, 1.1);
+                const canopyGeo = new THREE.BoxGeometry(3.8, 3.2, 3.8);
+
+                const treeCoords = [
+                    [-8.5, -5.0], [-4.5, -8.5], [1.5, -9.0], [9.5, -6.5],
+                    [-11.0, 2.5], [-6.8, 5.5], [9.8, 4.8], [-2.2, -4.5]
+                ];
+
+                treeCoords.forEach(([x, z], idx) => {
+                    const tree = new THREE.Group();
+                    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+                    trunk.position.y = 2.3;
+
+                    const canopy = new THREE.Mesh(canopyGeo, idx % 2 === 0 ? leafMatDark : leafMatBright);
+                    canopy.position.y = 5.6;
+
+                    const canopyTop = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.0, 2.4), leafMatBright);
+                    canopyTop.position.y = 7.7;
+
+                    tree.add(trunk, canopy, canopyTop);
+                    tree.position.set(x, 0, z);
+                    scene.add(tree);
+                });
+
+                // Świecące grzyby i świetliki
+                const shroomGeo = new THREE.BoxGeometry(0.45, 0.35, 0.45);
+                const shroomMat = new THREE.MeshStandardMaterial({
+                    color: 0x6ee7b7,
+                    emissive: 0x10b981,
+                    emissiveIntensity: 0.9
+                });
+
+                const shroomPositions = [
+                    [-3.5, 0.2, 3.5], [2.4, 0.2, 1.8], [-5.2, 0.2, -1.2], [7.8, 0.2, -2.5]
+                ];
+                shroomPositions.forEach(([x, y, z]) => {
+                    const m = new THREE.Mesh(shroomGeo, shroomMat);
+                    m.position.set(x, y, z);
+                    scene.add(m);
+                });
+
+                const fireflyCount = 70;
+                const fireflyPos = new Float32Array(fireflyCount * 3);
+                for (let i = 0; i < fireflyCount; i++) {
+                    fireflyPos[i * 3] = (Math.random() - 0.5) * 26;
+                    fireflyPos[i * 3 + 1] = 0.8 + Math.random() * 6.5;
+                    fireflyPos[i * 3 + 2] = (Math.random() - 0.5) * 22;
+                }
+                const fireflyGeo = new THREE.BufferGeometry();
+                fireflyGeo.setAttribute('position', new THREE.BufferAttribute(fireflyPos, 3));
+                const fireflyMat = new THREE.PointsMaterial({
+                    color: 0xa7f3d0,
+                    size: 0.16,
+                    transparent: true,
+                    opacity: 0.85
+                });
+                const fireflies = new THREE.Points(fireflyGeo, fireflyMat);
+                scene.add(fireflies);
+
+                // Subtelny ruch kamery pod wpływem kursora
+                let pointerX = 0;
+                let pointerY = 0;
+
+                function onPointerMove(e) {
+                    const normX = (e.clientX / Math.max(window.innerWidth, 1)) * 2 - 1;
+                    const normY = (e.clientY / Math.max(window.innerHeight, 1)) * 2 - 1;
+                    pointerX = normX * 1.4;
+                    pointerY = -normY * 0.6;
+                }
+
+                window.addEventListener('pointermove', onPointerMove, { passive: true });
+
+                function onResize() {
+                    if (!renderer || !camera) return;
+                    camera.aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                }
+
+                window.addEventListener('resize', onResize);
+
+                const clock = new THREE.Clock();
+                function animate() {
+                    requestAnimationFrame(animate);
+                    const t = clock.getElapsedTime();
+
+                    camera.position.x += (pointerX - camera.position.x) * 0.03;
+                    camera.position.y += (4.8 + pointerY - camera.position.y) * 0.03;
+                    camera.lookAt(0, 2.2, 0);
+
+                    streamLight.intensity = 1.45 + Math.sin(t * 2.4) * 0.25;
+                    fireflies.position.y = Math.sin(t * 0.9) * 0.25;
+                    fireflies.rotation.y = t * 0.03;
+
+                    renderer.render(scene, camera);
+                }
+
+                animate();
+            }
+
+            // =========================================================================
+            // 9. INICJALIZACJA APLIKACJI
+            // =========================================================================
+            function bindEvents() {
+                const soundBtn = document.getElementById('sound-toggle-btn');
+                if (soundBtn) {
+                    soundBtn.addEventListener('click', () => {
+                        soundEnabled = !soundEnabled;
+                        const icon = document.getElementById('sound-icon');
+                        const label = document.getElementById('sound-label');
+                        if (icon) icon.textContent = soundEnabled ? '🔊' : '🔇';
+                        if (label) label.textContent = soundEnabled ? 'Dźwięki: WŁ' : 'Dźwięki: WYŁ';
+                        if (soundEnabled) sfx.tick();
+                    });
+                }
+
+                const openChestBtn = document.getElementById('open-chest-btn');
+                if (openChestBtn) openChestBtn.addEventListener('click', handleOpenChest);
+
+                const copyChestBtn = document.getElementById('copy-chest-code-btn');
+                if (copyChestBtn) {
+                    copyChestBtn.addEventListener('click', () => {
+                        const val = document.getElementById('chest-code-value');
+                        copyTextToClipboard(val ? val.textContent : '', 'Skopiowano kod ze skrzyni!');
+                    });
+                }
+
+                const startMineBtn = document.getElementById('mine-start-btn');
+                if (startMineBtn) startMineBtn.addEventListener('click', startMineGame);
+
+                const cashoutMineBtn = document.getElementById('mine-cashout-btn');
+                if (cashoutMineBtn) cashoutMineBtn.addEventListener('click', cashoutMineGame);
+
+                const copyMineBtn = document.getElementById('copy-mine-code-btn');
+                if (copyMineBtn) {
+                    copyMineBtn.addEventListener('click', () => {
+                        const val = document.getElementById('mine-code-value');
+                        copyTextToClipboard(val ? val.textContent : '', 'Skopiowano kod z Kopalni Kasy!');
+                    });
+                }
+
+                const openAdminBtn = document.getElementById('open-admin-btn');
+                if (openAdminBtn) openAdminBtn.addEventListener('click', openAdminModal);
+
+                const closeAdminBtn = document.getElementById('close-admin-btn');
+                if (closeAdminBtn) closeAdminBtn.addEventListener('click', closeAdminModal);
+
+                const adminModal = document.getElementById('admin-modal');
+                if (adminModal) {
+                    adminModal.addEventListener('click', (e) => {
+                        if (e.target === adminModal) closeAdminModal();
+                    });
+                }
+
+                const adminLoginBtn = document.getElementById('admin-login-btn');
+                if (adminLoginBtn) adminLoginBtn.addEventListener('click', handleAdminLogin);
+
+                const adminPwdInput = document.getElementById('admin-password-input');
+                if (adminPwdInput) {
+                    adminPwdInput.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') handleAdminLogin();
+                    });
+                }
+
+                const verifyCodeBtn = document.getElementById('verify-code-btn');
+                if (verifyCodeBtn) verifyCodeBtn.addEventListener('click', handleVerifyCode);
+
+                const verifyCodeInput = document.getElementById('verify-code-input');
+                if (verifyCodeInput) {
+                    verifyCodeInput.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') handleVerifyCode();
+                    });
+                }
+            }
+
+            window.addEventListener('DOMContentLoaded', () => {
+                loadMineBest();
+                renderLootTable();
+                buildMineGrid();
+                updateMineHud();
+                updateCooldownBadges();
+                bindEvents();
+                initForestScene();
+                setInterval(updateCooldownBadges, 1000);
+            });
+        })();
+    </script>
+</body>
+</html>
